@@ -40,6 +40,13 @@ It renders two lines above the input box:
   with a 20s TTL and refreshed in the background so it never blocks a
   render.
 
+## Requirements
+
+- `bash`, `jq` — required.
+- `git` — optional; the branch segment is silently omitted without it.
+- `swamp` on `PATH` — optional; the 🐸 badge and workflow line are silently
+  omitted without it.
+
 ## Why a plugin, if the point was avoiding dependencies?
 
 A dependency you can't read is a different thing from a dependency you
@@ -59,7 +66,8 @@ pick whichever fits how you work.
 ```
 
 `setup` writes a small dispatcher to `~/.claude/claude-code-status/statusline.sh`
-that always resolves to whatever version is currently installed, and points
+(override the directory with `$CLAUDE_CODE_STATUS_STATE_DIR`) that always
+resolves to whatever version is currently installed, and points
 `~/.claude/settings.json` at it. If you already had a different `statusLine`
 configured, it's backed up automatically. Start a new session (or `/reload`)
 to see it.
@@ -167,6 +175,10 @@ manual-copy install path instead — plugin-installed files get overwritten on
 | `vim.mode` | Current vim mode, if vim mode is enabled |
 
 Full schema: <https://code.claude.com/docs/en/statusline>
+
+The swamp badge and workflow line aren't driven by statusline JSON fields —
+they come from a `.swamp.yaml` file check plus a cached `swamp run history
+--active --json` call (cache: `$TMPDIR/claude-code-status/`, 20s TTL).
 
 ## License
 
