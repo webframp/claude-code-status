@@ -28,6 +28,14 @@ It renders two lines above the input box:
   session; Pro/Max subscribers only).
 - **Second line** — current permission mode (`plan` / `acceptEdits` /
   `bypassPermissions`) and vim mode, when applicable.
+- **Swamp integration** (optional) — if [swamp](https://github.com/webframp/swamp)
+  is on `PATH` and the current directory is inside a swamp repo (a `.swamp.yaml`
+  marker anywhere up the tree), a 🐸 badge appears next to the directory. If
+  any workflows are actively running, a third line lists them concisely:
+  `🐸 2 running: cost-audit, health-check`. Detection is a free `stat` check;
+  the actual `swamp run history --active` lookup (~1s) is cached per repo
+  with a 20s TTL and refreshed in the background so it never blocks a
+  render.
 
 ## Why not a plugin?
 
@@ -106,6 +114,10 @@ Everything lives in one file, ~200 lines, no build step:
 
 ## What's deliberately not included
 
+- **Stale-run warnings.** `swamp run doctor` can flag orphaned/stale runs,
+  which is a genuine cost signal (a stale run can mean a lingering cloud
+  resource still billing) — left out of this first pass to keep the
+  swamp integration minimal and focused on "what's running right now."
 - **AI-generated session titles.** Doable via a `UserPromptSubmit` hook that
   shells out to `claude -p --model haiku`, but it's a real recursive
   self-invocation hazard (the child process re-triggers the same hook) and

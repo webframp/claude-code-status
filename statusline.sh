@@ -44,6 +44,62 @@ else
   session_color=250
 fi
 
+# --- swamp (https://github.com/webframp/swamp) integration ---
+# Detect a swamp repo by walking up from cwd looking for .swamp.yaml, the
+# same way git walks up looking for .git. Cheap: just stat calls, no swamp
+# invocation yet.
+swamp_root=""
+if [ -n "$cwd" ]; then
+  dir="$cwd"
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    if [ -f "$dir/.swamp.yaml" ]; then
+      swamp_root="$dir"
+      break
+    fi
+    [ "$dir" = "/" ] && break
+    dir="$(dirname "$dir")"
+  done
+fi
+
+# `swamp run history --active --json` takes ~1s — far too slow to shell out
+# to on every statusline render. Cache the result per swamp root with a short
+# TTL, and refresh it in the background (never block this render on it).
+swamp_active_summary=""
+if [ -n "$swamp_root" ] && command -v swamp >/dev/null 2>&1; then
+  CACHE_DIR="${TMPDIR:-/tmp}/claude-code-status"
+  mkdir -p "$CACHE_DIR" 2>/dev/null || true
+  root_hash="$(printf '%s' "$swamp_root" | cksum | awk '{print $1}')"
+  cache_file="$CACHE_DIR/swamp-active-$root_hash.json"
+  CACHE_TTL=20
+
+  now_epoch="$(date +%s 2>/dev/null || echo 0)"
+  cache_age=999999
+  if [ -f "$cache_file" ]; then
+    cache_mtime="$(stat -c %Y "$cache_file" 2>/dev/null || stat -f %m "$cache_file" 2>/dev/null || echo 0)"
+    cache_age=$(( now_epoch - cache_mtime ))
+  fi
+
+  if [ "$cache_age" -gt "$CACHE_TTL" ]; then
+    (
+      cd "$swamp_root" 2>/dev/null && swamp run history --active --json > "$cache_file.tmp" 2>/dev/null \
+        && mv "$cache_file.tmp" "$cache_file"
+    ) >/dev/null 2>&1 &
+    disown 2>/dev/null || true
+  fi
+
+  if [ -f "$cache_file" ]; then
+    names="$(jq -r '[.runs[].workflowName] | join(", ")' "$cache_file" 2>/dev/null)"
+    count="$(jq -r '.runs | length' "$cache_file" 2>/dev/null)"
+    if [ -n "$count" ] && [ "$count" != "null" ] && [ "$count" -gt 0 ] 2>/dev/null; then
+      # Keep it short: first two workflow names, "+N more" beyond that.
+      shown="$(printf '%s' "$names" | cut -d, -f1-2)"
+      extra=$(( count - 2 ))
+      [ "$extra" -gt 0 ] && shown="${shown}, +${extra} more"
+      swamp_active_summary="${count} running: ${shown}"
+    fi
+  fi
+fi
+
 ctx_used="$(get '.context_window.used_percentage // empty')"
 ctx_in_tok="$(get '.context_window.total_input_tokens // empty')"
 ctx_out_tok="$(get '.context_window.total_output_tokens // empty')"
@@ -166,6 +222,7 @@ branch_seg=""
 [ -n "$branch" ] && branch_seg=" ${DIM}(${branch})${RESET}"
 
 line1="${SESSFG}➜${RESET} ${proj}${branch_seg}"
+[ -n "$swamp_root" ] && line1="${line1} 🐸"
 [ -n "$model" ] && line1="${line1} ${DIM}[${model}]${RESET}"
 
 if [ -n "$ctx_in_tok" ] && [ -n "$ctx_out_tok" ]; then
@@ -218,4 +275,9 @@ if [ "${#line2parts[@]}" -gt 0 ]; then
     fi
   done
   printf '%s\n' "$out"
+fi
+
+# --- build line 3: active swamp workflows, only when there are any ---
+if [ -n "$swamp_active_summary" ]; then
+  printf '%s🐸 %s%s\n' "$DIM" "$swamp_active_summary" "$RESET"
 fi
