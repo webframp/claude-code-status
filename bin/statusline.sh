@@ -16,6 +16,10 @@ get() { jq -r "$1" <<<"$input" 2>/dev/null || true; }
 to_int() {
   local v="${1%.*}"
   if [[ "$v" =~ ^[0-9]+$ ]]; then
+    # Strip leading zeros — bash's $(( )) treats a leading-zero numeral as
+    # octal, and a value like "009" would throw "value too great for base".
+    v="${v#"${v%%[!0]*}"}"
+    [ -z "$v" ] && v=0
     printf '%s' "$v"
   else
     printf '0'
@@ -234,9 +238,16 @@ bar() {
 }
 
 round() {
-  # round a possibly-decimal percentage to nearest int for display
-  local v="${1:-0}"
-  printf '%.0f' "$v" 2>/dev/null || echo "${v%.*}"
+  # Round a possibly-decimal percentage to the nearest int for display.
+  # Capture printf's output separately from its exit status — on failure it
+  # can write a partial "0" to stdout before failing, which would otherwise
+  # get concatenated with the to_int() fallback (e.g. "0garbage").
+  local v="${1:-0}" out
+  if out="$(printf '%.0f' "$v" 2>/dev/null)"; then
+    printf '%s' "$out"
+  else
+    to_int "$v"
+  fi
 }
 
 # Claude Code pre-rounds used_percentage, so anything under 0.5% arrives as
