@@ -6,7 +6,21 @@ set -euo pipefail
 
 input="$(cat)"
 
-get() { echo "$input" | jq -r "$1"; }
+# Never let a malformed/empty stdin payload abort the whole render under
+# `set -e` — a failed jq call degrades to an empty field, not a crash.
+get() { jq -r "$1" <<<"$input" 2>/dev/null || true; }
+
+# Validate a value looks like a plain non-negative integer before doing any
+# arithmetic with it; anything else (a JSON float like "170000.0", garbage,
+# empty) becomes 0 rather than aborting the script under `set -e`.
+to_int() {
+  local v="${1%.*}"
+  if [[ "$v" =~ ^[0-9]+$ ]]; then
+    printf '%s' "$v"
+  else
+    printf '0'
+  fi
+}
 
 # --- line 1 fields ---
 cwd="$(get '.workspace.current_dir // .cwd // empty')"
@@ -14,8 +28,10 @@ session_id="$(get '.session_id // empty')"
 model="$(get '.model.display_name // empty')"
 
 # cwd: collapse $HOME -> ~, keep only the last two path segments.
+home="${HOME:-}"
 if [ -n "$cwd" ]; then
-  disp_cwd="${cwd/#$HOME/~}"
+  disp_cwd="$cwd"
+  [ -n "$home" ] && disp_cwd="${cwd/#$home/~}"
   proj="$(printf '%s' "$disp_cwd" | awk -F/ '{
     n=NF
     if (n<=2) { print $0 }
@@ -79,18 +95,37 @@ if [ -n "$swamp_root" ] && command -v swamp >/dev/null 2>&1; then
     cache_age=$(( now_epoch - cache_mtime ))
   fi
 
-  if [ "$cache_age" -gt "$CACHE_TTL" ]; then
+  # Lockfile (mkdir is atomic) so a slow/hung `swamp` under heavy render
+  # frequency, or several concurrent sessions in the same repo, can't pile
+  # up unbounded background processes all racing to write the same cache.
+  # Stale-lock cleanup: if the holder was killed without cleaning up (e.g.
+  # -9), a lock older than the `timeout` ceiling below is abandoned.
+  lock_dir="$cache_file.lock"
+  if [ -d "$lock_dir" ]; then
+    lock_mtime="$(stat -c %Y "$lock_dir" 2>/dev/null || stat -f %m "$lock_dir" 2>/dev/null || echo 0)"
+    lock_age=$(( now_epoch - lock_mtime ))
+    [ "$lock_age" -gt 30 ] && rm -rf "$lock_dir" 2>/dev/null || true
+  fi
+  if [ "$cache_age" -gt "$CACHE_TTL" ] && mkdir "$lock_dir" 2>/dev/null; then
     (
-      cd "$swamp_root" 2>/dev/null && swamp run history --active --json > "$cache_file.tmp" 2>/dev/null \
-        && mv "$cache_file.tmp" "$cache_file"
+      trap 'rm -rf "$lock_dir"' EXIT
+      tmp_file="$cache_file.tmp.$$"
+      if cd "$swamp_root" 2>/dev/null \
+        && timeout 5 swamp run history --active --json > "$tmp_file" 2>/dev/null \
+        && jq empty "$tmp_file" >/dev/null 2>&1; then
+        mv "$tmp_file" "$cache_file"
+      else
+        rm -f "$tmp_file"
+      fi
     ) >/dev/null 2>&1 &
     disown 2>/dev/null || true
   fi
 
-  if [ -f "$cache_file" ]; then
-    names="$(jq -r '[.runs[].workflowName] | join(", ")' "$cache_file" 2>/dev/null)"
-    count="$(jq -r '.runs | length' "$cache_file" 2>/dev/null)"
-    if [ -n "$count" ] && [ "$count" != "null" ] && [ "$count" -gt 0 ] 2>/dev/null; then
+  if [ -f "$cache_file" ] && jq empty "$cache_file" >/dev/null 2>&1; then
+    names="$(jq -r '[.runs[].workflowName] | join(", ")' "$cache_file" 2>/dev/null || true)"
+    count_raw="$(jq -r '.runs | length' "$cache_file" 2>/dev/null || true)"
+    count="$(to_int "$count_raw")"
+    if [ "$count" -gt 0 ]; then
       # Keep it short: first two workflow names, "+N more" beyond that.
       shown="$(printf '%s' "$names" | cut -d, -f1-2)"
       extra=$(( count - 2 ))
@@ -121,10 +156,8 @@ DIM=$'\033[2m'
 SESSFG=$'\033[38;5;'"${session_color}"'m'
 
 color_for_pct() {
-  local p="${1:-0}"
   local i
-  i="${p%.*}"
-  if [ -z "$i" ]; then i=0; fi
+  i="$(to_int "${1:-0}")"
   if [ "$i" -ge 80 ]; then
     echo "$RED"
   elif [ "$i" -ge 50 ]; then
@@ -139,7 +172,8 @@ color_for_pct() {
 # recommended ceiling regardless of how large the window technically is.
 CTX_BUDGET=200000
 color_for_tokens() {
-  local tok="${1:-0}"
+  local tok
+  tok="$(to_int "${1:-0}")"
   if [ "$tok" -ge $((CTX_BUDGET * 8 / 10)) ]; then
     echo "$RED"
   elif [ "$tok" -ge $((CTX_BUDGET / 2)) ]; then
@@ -151,8 +185,9 @@ color_for_tokens() {
 
 # Block-bar scaled against the fixed 200k budget, not the window size.
 bar_tokens() {
-  local tok="${1:-0}" width="${2:-8}"
-  local i="$tok"
+  local tok width i
+  tok="$(to_int "${1:-0}")" width="${2:-8}"
+  i="$tok"
   local scaled=$(( i * width / CTX_BUDGET ))
   [ "$scaled" -gt "$width" ] && scaled="$width"
   local filled="$scaled" empty=$(( width - scaled ))
@@ -169,7 +204,8 @@ bar_tokens() {
 }
 
 fmt_tokens() {
-  local tok="${1:-0}"
+  local tok
+  tok="$(to_int "${1:-0}")"
   if [ "$tok" -ge 1000 ]; then
     printf '%dk' $(( tok / 1000 ))
   else
@@ -179,9 +215,9 @@ fmt_tokens() {
 
 # Render a mini block-bar of given width for a percentage (0-100).
 bar() {
-  local pct="${1:-0}" width="${2:-10}"
-  local i="${pct%.*}"
-  [ -z "$i" ] && i=0
+  local pct width i
+  pct="${1:-0}" width="${2:-10}"
+  i="$(to_int "$pct")"
   [ "$i" -gt 100 ] && i=100
   local filled=$(( i * width / 100 ))
   local empty=$(( width - filled ))
@@ -224,7 +260,7 @@ line1="${SESSFG}➜${RESET} ${proj}${branch_seg}"
 [ -n "$model" ] && line1="${line1} ${DIM}[${model}]${RESET}"
 
 if [ -n "$ctx_in_tok" ] && [ -n "$ctx_out_tok" ]; then
-  ctx_total_tok=$(( ${ctx_in_tok%.*} + ${ctx_out_tok%.*} ))
+  ctx_total_tok=$(( $(to_int "$ctx_in_tok") + $(to_int "$ctx_out_tok") ))
   ctx_label="$(fmt_tokens "$ctx_total_tok")/200k"
   [ "$ctx_exceeds_200k" = "true" ] && ctx_label="${ctx_label} ⚠"
   line1="${line1} ${DIM}[ctx:${RESET}$(bar_tokens "$ctx_total_tok" 8)${DIM} ${ctx_label}]${RESET}"
