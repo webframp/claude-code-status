@@ -118,8 +118,6 @@ GREEN=$'\033[32m'
 YELLOW=$'\033[33m'
 RED=$'\033[31m'
 DIM=$'\033[2m'
-CYAN=$'\033[36m'
-BLUE=$'\033[34m'
 SESSFG=$'\033[38;5;'"${session_color}"'m'
 
 color_for_pct() {
