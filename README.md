@@ -1,7 +1,10 @@
 # claude-code-status
 
 A self-contained [Claude Code](https://code.claude.com) status line — no
-plugin, no external dependencies beyond `bash`, `jq`, and (optionally) `git`.
+third-party dependency, no external service, no black-box hook pipeline.
+Just one `bash` + `jq` script you can read top to bottom in a minute.
+Installable either as a plugin (for one-command install and `/plugin
+update`) or by copying the script directly — your choice.
 
 It renders two lines above the input box:
 
@@ -37,24 +40,42 @@ It renders two lines above the input box:
   with a 20s TTL and refreshed in the background so it never blocks a
   render.
 
-## Why not a plugin?
+## Why a plugin, if the point was avoiding dependencies?
 
-Plugins are great, but a status line is one shell script reading JSON from
-stdin — there's no dependency worth taking on for that. This repo exists so
-you can vendor a single file and tune it, instead of installing and trusting
-someone else's hook pipeline. (If you *do* want an AI-generated per-session
-title via a background model call, see
-[jbarbier/which-claude-code](https://github.com/jbarbier/which-claude-code) —
-that's a deliberately different, heavier feature this project doesn't
-attempt.)
+A dependency you can't read is a different thing from a dependency you
+authored and can read in sixty seconds. This project started from "I don't
+want to depend on someone else's plugin," which still holds — but packaging
+it *as* a plugin gets you `/plugin update` instead of manually re-copying a
+file, and it gives other people a one-command install instead of "clone this
+repo and follow four steps." Both install paths ship the exact same script;
+pick whichever fits how you work.
 
-## Install
+## Install: as a plugin (recommended)
 
-1. Copy the script somewhere durable (`~/.claude/statusline.sh` is a
-   reasonable default; anywhere on disk works):
+```
+/plugin marketplace add webframp/claude-code-status
+/plugin install claude-code-status@webframp
+/claude-code-status:setup
+```
+
+`setup` writes a small dispatcher to `~/.claude/claude-code-status/statusline.sh`
+that always resolves to whatever version is currently installed, and points
+`~/.claude/settings.json` at it. If you already had a different `statusLine`
+configured, it's backed up automatically. Start a new session (or `/reload`)
+to see it.
+
+To update: `/plugin update claude-code-status`. To remove:
+`/claude-code-status:uninstall` (restores your prior `statusLine` if one was
+backed up), then `/plugin uninstall claude-code-status`.
+
+## Install: manual copy
+
+If you'd rather not use the plugin system at all:
+
+1. Copy the script somewhere durable:
 
    ```bash
-   cp statusline.sh ~/.claude/statusline.sh
+   cp bin/statusline.sh ~/.claude/statusline.sh
    chmod +x ~/.claude/statusline.sh
    ```
 
@@ -71,7 +92,7 @@ attempt.)
    ```
 
 3. Restart Claude Code, or start a new session — the status line takes
-   effect immediately.
+   effect immediately. To update, re-run step 1 after pulling the repo.
 
 ## Try it without installing
 
@@ -92,12 +113,15 @@ echo '{
     "five_hour": { "used_percentage": 1 },
     "seven_day": { "used_percentage": 85 }
   }
-}' | bash statusline.sh
+}' | bash bin/statusline.sh
 ```
 
 ## Customizing
 
-Everything lives in one file, ~200 lines, no build step:
+Everything lives in one file, `bin/statusline.sh`, ~260 lines, no build step.
+If you installed via the plugin, edit your local checkout and use the
+manual-copy install path instead — plugin-installed files get overwritten on
+`/plugin update`.
 
 - **Colors / thresholds** — `color_for_tokens` (context budget) and
   `color_for_pct` (rate-limit windows) each take a single number and return

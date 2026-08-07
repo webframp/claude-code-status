@@ -1,0 +1,19 @@
+{
+  "name": "claude-code-status",
+  "description": "A self-contained Claude Code statusLine: context-token budget, git branch, rate-limit windows, permission mode, and optional swamp workflow status. No third-party dependency, just bash + jq.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Sean Escriva",
+    "url": "https://github.com/webframp"
+  },
+  "homepage": "https://github.com/webframp/claude-code-status",
+  "repository": "https://github.com/webframp/claude-code-status.git",
+  "license": "MIT",
+  "keywords": [
+    "claude-code",
+    "statusline",
+    "context-window",
+    "swamp",
+    "productivity"
+  ]
+}

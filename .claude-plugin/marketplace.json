@@ -1,0 +1,30 @@
+{
+  "name": "webframp",
+  "owner": {
+    "name": "Sean Escriva",
+    "url": "https://github.com/webframp"
+  },
+  "metadata": {
+    "description": "Sean Escriva's Claude Code plugins."
+  },
+  "plugins": [
+    {
+      "name": "claude-code-status",
+      "source": "./",
+      "description": "Self-contained Claude Code statusLine — context-token budget, git branch, rate limits, permission mode, optional swamp workflow status.",
+      "version": "0.1.0",
+      "homepage": "https://github.com/webframp/claude-code-status",
+      "license": "MIT",
+      "author": {
+        "name": "Sean Escriva",
+        "url": "https://github.com/webframp"
+      },
+      "keywords": [
+        "statusline",
+        "context-window",
+        "swamp",
+        "productivity"
+      ]
+    }
+  ]
+}
